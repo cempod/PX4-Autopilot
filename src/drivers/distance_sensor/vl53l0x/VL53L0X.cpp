@@ -59,10 +59,21 @@
 
 #define VL53L0X_BUS_CLOCK                               400000 // 400kHz bus clock speed
 
+/* VL53L0X Range Status */
+#define VL53L0X_RANGE_STATUS_MASK                       0x78
+#define VL53L0X_RANGE_STATUS_SHIFT                      3
+#define VL53L0X_RANGE_STATUS_VALID                      0
+#define VL53L0X_RANGE_STATUS_RANGECOMPLETE              11
+
+/* Reported in the range register when there is no target */
+#define VL53L0X_NO_TARGET_MM                            8190
+
 VL53L0X::VL53L0X(const I2CSPIDriverConfig &config) :
 	I2C(config),
 	I2CSPIDriver(config),
-	_px4_rangefinder(get_device_id(), config.rotation)
+	_px4_rangefinder(get_device_id(), config.rotation),
+	_mux_address(static_cast<uint8_t>(config.custom1)),
+	_mux_channel(static_cast<uint8_t>(config.custom2))
 {
 	// VL53L0X typical range 0-2 meters with 25 degree field of view
 	_px4_rangefinder.set_min_distance(0.f);
@@ -73,6 +84,10 @@ VL53L0X::VL53L0X(const I2CSPIDriverConfig &config) :
 	I2C::_retries = 1;
 
 	_px4_rangefinder.set_device_type(DRV_DIST_DEVTYPE_VL53L0X);
+
+	if (_mux_address != 0) {
+		PX4_INFO("PCA9548A 0x%02X channel %u (sensor at 0x%02X)", _mux_address, (unsigned)_mux_channel, VL53L0X_BASEADDR);
+	}
 }
 
 VL53L0X::~VL53L0X()
@@ -94,28 +109,75 @@ int VL53L0X::init()
 	return PX4_OK;
 }
 
+int VL53L0X::selectMuxChannel()
+{
+	const uint8_t port = 1 << _mux_channel;
+	const uint8_t device_address = get_device_address();
+
+	// The multiplexer is a different device on the same bus, so temporarily switch the address.
+	set_device_address(_mux_address);
+	const int ret = transfer(&port, 1, nullptr, 0);
+	set_device_address(device_address);
+
+	if (ret != PX4_OK) {
+		perf_count(_comms_errors);
+	}
+
+	return ret;
+}
+
+int VL53L0X::transferToSensor(const uint8_t *send, const unsigned send_len, uint8_t *recv, const unsigned recv_len)
+{
+	if (_mux_address == 0) {
+		return transfer(send, send_len, recv, recv_len);
+	}
+
+	if (selectMuxChannel() != PX4_OK) {
+		return PX4_ERROR;
+	}
+
+	// The sensor always responds on its default address behind the multiplexer. The device address
+	// stored in the device id is a per-channel (logical) address used to tell instances apart.
+	const uint8_t device_address = get_device_address();
+	set_device_address(VL53L0X_BASEADDR);
+	const int ret = transfer(send, send_len, recv, recv_len);
+	set_device_address(device_address);
+
+	return ret;
+}
+
 int VL53L0X::collect()
 {
 	// Read from the sensor.
-	uint8_t val[2] {};
+	uint8_t val[12] {};
 	perf_begin(_sample_perf);
 
 	_collect_phase = false;
 
 	const hrt_abstime timestamp_sample = hrt_absolute_time();
 
-	if (transfer(nullptr, 0, &val[0], 2) != PX4_OK) {
+	if (transferToSensor(nullptr, 0, &val[0], 12) != PX4_OK) {
 		perf_count(_comms_errors);
 		perf_end(_sample_perf);
 		return PX4_ERROR;
 	}
 
+	uint8_t range_status = (val[0] & VL53L0X_RANGE_STATUS_MASK) >> VL53L0X_RANGE_STATUS_SHIFT;
+
 	perf_end(_sample_perf);
 
-	uint16_t distance_mm = (val[0] << 8) | val[1];
-	float distance_m = distance_mm / 1000.f;
+	uint16_t distance_mm = (val[10] << 8) | val[11];
 
-	_px4_rangefinder.update(timestamp_sample, distance_m);
+	// 8190/8191 mm are reported by the sensor when there is no target in range
+	const bool measurement_valid = ((range_status == VL53L0X_RANGE_STATUS_VALID ||
+					 range_status == VL53L0X_RANGE_STATUS_RANGECOMPLETE)
+					&& (distance_mm < VL53L0X_NO_TARGET_MM));
+
+	// PX4 convention for an invalid/out of range measurement (see CollisionPrevention)
+	float distance_m = measurement_valid ? distance_mm / 1000.f : -1.f;
+	uint8_t quality = measurement_valid ? 100 : 0;
+
+	_px4_rangefinder.update(timestamp_sample, distance_m, quality);
 
 	return PX4_OK;
 }
@@ -126,7 +188,7 @@ int VL53L0X::measure()
 	uint8_t system_start = 0;
 
 	// Send the command to begin a measurement.
-	const uint8_t cmd = RESULT_RANGE_STATUS_REG + 10;
+	const uint8_t cmd = RESULT_RANGE_STATUS_REG;
 
 	if (_new_measurement) {
 
@@ -175,7 +237,7 @@ int VL53L0X::measure()
 
 	_collect_phase = true;
 
-	int ret = transfer(&cmd, sizeof(cmd), nullptr, 0);
+	int ret = transferToSensor(&cmd, sizeof(cmd), nullptr, 0);
 
 	if (ret != PX4_OK) {
 		perf_count(_comms_errors);
@@ -206,7 +268,7 @@ int VL53L0X::probe()
 int VL53L0X::readRegister(const uint8_t reg_address, uint8_t &value)
 {
 	// Write register address to the sensor.
-	int ret = transfer(&reg_address, sizeof(reg_address), nullptr, 0);
+	int ret = transferToSensor(&reg_address, sizeof(reg_address), nullptr, 0);
 
 	if (ret != PX4_OK) {
 		perf_count(_comms_errors);
@@ -214,7 +276,7 @@ int VL53L0X::readRegister(const uint8_t reg_address, uint8_t &value)
 	}
 
 	// Read from the sensor.
-	ret = transfer(nullptr, 0, &value, 1);
+	ret = transferToSensor(nullptr, 0, &value, 1);
 
 	if (ret != PX4_OK) {
 		perf_count(_comms_errors);
@@ -227,7 +289,7 @@ int VL53L0X::readRegister(const uint8_t reg_address, uint8_t &value)
 int VL53L0X::readRegisterMulti(const uint8_t reg_address, uint8_t *value, const uint8_t length)
 {
 	// Write register address to the sensor.
-	int ret = transfer(&reg_address, 1, nullptr, 0);
+	int ret = transferToSensor(&reg_address, 1, nullptr, 0);
 
 	if (ret != PX4_OK) {
 		perf_count(_comms_errors);
@@ -235,7 +297,7 @@ int VL53L0X::readRegisterMulti(const uint8_t reg_address, uint8_t *value, const 
 	}
 
 	// Read from the sensor.
-	ret = transfer(nullptr, 0, &value[0], length);
+	ret = transferToSensor(nullptr, 0, &value[0], length);
 
 	if (ret != PX4_OK) {
 		perf_count(_comms_errors);
@@ -504,7 +566,7 @@ int VL53L0X::singleRefCalibration(const uint8_t byte)
 int VL53L0X::writeRegister(const uint8_t reg_address, const uint8_t value)
 {
 	uint8_t cmd[2] {reg_address, value};
-	int ret = transfer(&cmd[0], 2, nullptr, 0);
+	int ret = transferToSensor(&cmd[0], 2, nullptr, 0);
 
 	if (ret != PX4_OK) {
 		perf_count(_comms_errors);
@@ -527,7 +589,7 @@ int VL53L0X::writeRegisterMulti(const uint8_t reg_address, const uint8_t *value,
 
 	memcpy(&cmd[1], &value[0], length);
 
-	int ret = transfer(&cmd[0], length + 1, nullptr, 0);
+	int ret = transferToSensor(&cmd[0], length + 1, nullptr, 0);
 
 	if (ret != PX4_OK) {
 		perf_count(_comms_errors);
@@ -545,6 +607,9 @@ void VL53L0X::print_usage()
 	PRINT_MODULE_USAGE_PARAMS_I2C_SPI_DRIVER(true, false);
 	PRINT_MODULE_USAGE_PARAMS_I2C_ADDRESS(0x29);
 	PRINT_MODULE_USAGE_PARAM_INT('R', 25, 0, 25, "Sensor rotation - downward facing by default", true);
+	PRINT_MODULE_USAGE_PARAM_INT('M', 0, 0, 0x77, "I2C address of the PCA9548A multiplexer (e.g. 0x70), 0 disables", true);
+	PRINT_MODULE_USAGE_PARAM_INT('C', 0, 0, 7, "PCA9548A multiplexer channel (0-7), requires -M", true);
+	PRINT_MODULE_USAGE_PARAM_COMMENT("With -M/-C the sensor is accessed at 0x29; -a sets a unique logical address (default 0x2A + channel)");
 	PRINT_MODULE_USAGE_DEFAULT_COMMANDS();
 }
 
@@ -557,10 +622,21 @@ extern "C" __EXPORT int vl53l0x_main(int argc, char *argv[])
 	cli.rotation = (Rotation)distance_sensor_s::ROTATION_DOWNWARD_FACING;
 	cli.i2c_address = VL53L0X_BASEADDR;
 
-	while ((ch = cli.getOpt(argc, argv, "R:")) != EOF) {
+	int mux_address = 0;
+	int mux_channel = -1;
+
+	while ((ch = cli.getOpt(argc, argv, "R:M:C:")) != EOF) {
 		switch (ch) {
 		case 'R':
 			cli.rotation = (Rotation)atoi(cli.optArg());
+			break;
+
+		case 'M':
+			mux_address = (int)strtol(cli.optArg(), nullptr, 0);
+			break;
+
+		case 'C':
+			mux_channel = atoi(cli.optArg());
 			break;
 		}
 	}
@@ -570,6 +646,27 @@ extern "C" __EXPORT int vl53l0x_main(int argc, char *argv[])
 	if (!verb) {
 		ThisDriver::print_usage();
 		return -1;
+	}
+
+	if ((mux_address == 0) != (mux_channel < 0)) {
+		PX4_ERR("options -M and -C must be used together");
+		return -1;
+	}
+
+	if (mux_address != 0) {
+		if (mux_channel < 0 || mux_channel > 7) {
+			PX4_ERR("PCA9548A channel must be in the range 0-7");
+			return -1;
+		}
+
+		cli.custom1 = mux_address;
+		cli.custom2 = mux_channel;
+
+		// All VL53L0X use the same hardware address (0x29), so assign a unique logical address
+		// (0x2A-0x31) per channel to distinguish the instances by their device id.
+		if (cli.i2c_address == VL53L0X_BASEADDR) {
+			cli.i2c_address = VL53L0X_BASEADDR + 1 + mux_channel;
+		}
 	}
 
 	BusInstanceIterator iterator(MODULE_NAME, cli, DRV_DIST_DEVTYPE_VL53L0X);

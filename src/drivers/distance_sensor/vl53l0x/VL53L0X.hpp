@@ -97,7 +97,20 @@ private:
 	int singleRefCalibration(const uint8_t byte);
 	int spadCalculations();
 
+	/**
+	 * Select the channel of the PCA9548A I2C multiplexer this sensor is connected to.
+	 */
+	int selectMuxChannel();
+
+	/**
+	 * Perform an I2C transfer to the sensor, selecting the multiplexer channel first (if configured).
+	 */
+	int transferToSensor(const uint8_t *send, const unsigned send_len, uint8_t *recv, const unsigned recv_len);
+
 	PX4Rangefinder	_px4_rangefinder;
+
+	uint8_t _mux_address{0};		///< I2C address of the PCA9548A multiplexer, 0 if not used
+	uint8_t _mux_channel{0};		///< PCA9548A channel (0-7) this sensor is connected to
 
 	bool _collect_phase{false};
 	bool _measurement_started{false};
