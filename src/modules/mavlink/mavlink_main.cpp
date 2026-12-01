@@ -61,6 +61,10 @@
 #include "mavlink_receiver.h"
 #include "mavlink_main.h"
 
+#ifdef PX4_MAVLINK_EXTRA_STREAMS
+#include "px4_mavlink_extra_default_streams.hpp"
+#endif
+
 #ifdef CONFIG_DRIVERS_SERIALPASSTHROUGH
 #include <drivers/serialpassthrough/serialpassthrough.hpp>
 #endif
@@ -2160,6 +2164,10 @@ Mavlink::configure_streams_to_default(const char *configure_single_stream)
 		ret = -1;
 		break;
 	}
+
+#ifdef PX4_MAVLINK_EXTRA_STREAMS
+	PX4_MAVLINK_EXTRA_DEFAULT_STREAMS
+#endif
 
 	if (configure_single_stream && !stream_configured && strcmp(configure_single_stream, "HEARTBEAT") != 0) {
 		// stream was not found, assume it is disabled by default

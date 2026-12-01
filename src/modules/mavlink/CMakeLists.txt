@@ -92,10 +92,46 @@ target_sources(mavlink_c
 target_include_directories(mavlink_c
 	INTERFACE
 		${MAVLINK_LIBRARY_DIR}
-		${MAVLINK_LIBRARY_DIR}/../
+		${MAVLINK_LIBRARY_DIR}/..
 		${MAVLINK_LIBRARY_DIR}/${CONFIG_MAVLINK_DIALECT}
 		${MAVLINK_LIBRARY_DIR}/${MAVLINK_DIALECT_UAVIONIX}
 )
+
+# optional extra MAVLink dialect generated from an external XML file
+#  MAVLINK_EXTRA_DIALECT_FILE - absolute path to the dialect XML
+#  MAVLINK_EXTRA_DIALECT_NAME - dialect name (output subdirectory); defaults to the file stem
+set(MAVLINK_EXTRA_DEPENDS "")
+if(MAVLINK_EXTRA_DIALECT_FILE)
+	if(MAVLINK_EXTRA_DIALECT_NAME)
+		set(_mavlink_extra_dialect "${MAVLINK_EXTRA_DIALECT_NAME}")
+	else()
+		get_filename_component(_mavlink_extra_dialect "${MAVLINK_EXTRA_DIALECT_FILE}" NAME_WE)
+	endif()
+	set(_mavlink_extra_dialect_dir "${MAVLINK_LIBRARY_DIR}/v2.0")
+	add_custom_command(
+		OUTPUT ${_mavlink_extra_dialect_dir}/${_mavlink_extra_dialect}/${_mavlink_extra_dialect}.h
+		COMMAND
+			${PYTHON_EXECUTABLE} ${MAVLINK_GIT_DIR}/pymavlink/tools/mavgen.py
+				--lang C --wire-protocol 2.0 --no-validate
+				--output ${_mavlink_extra_dialect_dir}
+				${MAVLINK_EXTRA_DIALECT_FILE} > ${CMAKE_CURRENT_BINARY_DIR}/mavgen_${_mavlink_extra_dialect}.log
+		DEPENDS
+			${MAVLINK_GIT_DIR}/pymavlink/tools/mavgen.py
+			${MAVLINK_EXTRA_DIALECT_FILE}
+		COMMENT "Generating extra Mavlink dialect ${_mavlink_extra_dialect}"
+	)
+	add_custom_target(mavlink_c_generate_extra
+		DEPENDS ${_mavlink_extra_dialect_dir}/${_mavlink_extra_dialect}/${_mavlink_extra_dialect}.h)
+	list(APPEND MAVLINK_EXTRA_DEPENDS mavlink_c_generate_extra)
+endif()
+
+# optional extra MAVLink streams
+set(MAVLINK_EXTRA_INCLUDES "")
+set(MAVLINK_EXTRA_COMPILE_FLAGS "")
+if(MAVLINK_EXTRA_STREAMS_DIR)
+	list(APPEND MAVLINK_EXTRA_INCLUDES ${MAVLINK_EXTRA_STREAMS_DIR})
+	list(APPEND MAVLINK_EXTRA_COMPILE_FLAGS -DPX4_MAVLINK_EXTRA_STREAMS=1)
+endif()
 
 px4_add_module(
 	MODULE modules__mavlink
@@ -103,6 +139,9 @@ px4_add_module(
 	COMPILE_FLAGS
 		-Wno-enum-compare # ROTATION <-> MAV_SENSOR_ROTATION
 		#-DDEBUG_BUILD
+		${MAVLINK_EXTRA_COMPILE_FLAGS}
+	INCLUDES
+		${MAVLINK_EXTRA_INCLUDES}
 	SRCS
 		mavlink.c
 		mavlink_command_sender.cpp
@@ -144,6 +183,7 @@ px4_add_module(
 		tunes
 		variable_length_ringbuffer
 		version
+		${MAVLINK_EXTRA_DEPENDS}
 	UNITY_BUILD
 	)
 

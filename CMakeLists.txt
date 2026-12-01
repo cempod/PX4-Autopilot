@@ -229,6 +229,11 @@ endif()
 
 set_property(GLOBAL PROPERTY PX4_MODULE_CONFIG_FILES)
 
+# optional external module config files (parameter definitions)
+if(PX4_EXTRA_MODULE_CONFIG_FILES)
+	set_property(GLOBAL APPEND PROPERTY PX4_MODULE_CONFIG_FILES ${PX4_EXTRA_MODULE_CONFIG_FILES})
+endif()
+
 include(platforms/${PX4_PLATFORM}/cmake/px4_impl_os.cmake)
 list(APPEND CMAKE_MODULE_PATH ${PX4_SOURCE_DIR}/platforms/${PX4_PLATFORM}/cmake)
 

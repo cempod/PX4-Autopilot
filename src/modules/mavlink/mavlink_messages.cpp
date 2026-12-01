@@ -164,6 +164,10 @@
 # include "streams/UAVIONIX_ADSB_OUT_DYNAMIC.hpp"
 #endif // !CONSTRAINED_FLASH
 
+#ifdef PX4_MAVLINK_EXTRA_STREAMS
+#include "px4_mavlink_extra_streams.hpp"
+#endif
+
 // ensure PX4 rotation enum and MAV_SENSOR_ROTATION align
 static_assert(MAV_SENSOR_ROTATION_NONE == static_cast<MAV_SENSOR_ORIENTATION>(ROTATION_NONE),
 	      "Roll: 0, Pitch: 0, Yaw: 0");
@@ -529,6 +533,9 @@ static const StreamListItem streams_list[] = {
 #if defined(GLOBAL_POSITION_SENSOR_HPP)
 	create_stream_list_item<MavlinkStreamGlobalPositionSensor>(),
 #endif // GLOBAL_POSITION_SENSOR_HPP
+#ifdef PX4_MAVLINK_EXTRA_STREAMS
+	PX4_MAVLINK_EXTRA_STREAM_LIST
+#endif
 };
 
 const char *get_stream_name(const uint16_t msg_id)
