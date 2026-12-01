@@ -217,6 +217,11 @@ endif()
 
 set_property(GLOBAL PROPERTY PX4_MODULE_CONFIG_FILES)
 
+# optional external module config files (parameter definitions)
+if(PX4_EXTRA_MODULE_CONFIG_FILES)
+	set_property(GLOBAL APPEND PROPERTY PX4_MODULE_CONFIG_FILES ${PX4_EXTRA_MODULE_CONFIG_FILES})
+endif()
+
 include(platforms/${PX4_PLATFORM}/cmake/px4_impl_os.cmake)
 list(APPEND CMAKE_MODULE_PATH ${PX4_SOURCE_DIR}/platforms/${PX4_PLATFORM}/cmake)
 
@@ -442,11 +447,18 @@ add_subdirectory(platforms/${PX4_PLATFORM}/src/px4)
 add_subdirectory(platforms EXCLUDE_FROM_ALL)
 
 if(EXISTS "${PX4_BOARD_DIR}/CMakeLists.txt")
-	add_subdirectory(${PX4_BOARD_DIR})
+	# explicit binary directory: out-of-tree boards (PX4_BOARD_DIRS) are not below the source tree
+	add_subdirectory(${PX4_BOARD_DIR} ${PX4_BINARY_DIR}/boards/${PX4_BOARD_VENDOR}/${PX4_BOARD_MODEL})
 endif()
 
 foreach(module ${config_module_list})
-	add_subdirectory(src/${module})
+	if(IS_ABSOLUTE "${module}")
+		# out-of-tree board support module (eg from PX4_BOARD_DIRS)
+		string(MAKE_C_IDENTIFIER "${module}" module_id)
+		add_subdirectory(${module} ${PX4_BINARY_DIR}/oot/${module_id})
+	else()
+		add_subdirectory(src/${module})
+	endif()
 endforeach()
 
 # add events lib after modules and libs as it needs to know all source files (PX4_SRC_FILES)
@@ -477,7 +489,11 @@ set(uorb_graph_config ${PX4_BOARD})
 
 set(graph_module_list "")
 foreach(module ${config_module_list})
-	set(graph_module_list "${graph_module_list}" "--src-path" "src/${module}")
+	if(IS_ABSOLUTE "${module}")
+		set(graph_module_list "${graph_module_list}" "--src-path" "${module}")
+	else()
+		set(graph_module_list "${graph_module_list}" "--src-path" "src/${module}")
+	endif()
 endforeach()
 
 add_custom_command(OUTPUT ${uorb_graph_config}

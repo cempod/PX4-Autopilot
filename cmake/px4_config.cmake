@@ -45,51 +45,77 @@ endif()
 
 if(NOT PX4_CONFIG_FILE)
 
-	file(GLOB_RECURSE board_configs
-		RELATIVE "${PX4_SOURCE_DIR}/boards"
-		"boards/*.px4board"
-		)
+	# additional out-of-tree board roots (PX4_BOARD_DIRS), each laid out like boards/:
+	#  <root>/<vendor>/<model>/<label>.px4board
+	# accepts either the cmake variable or the PX4_BOARD_DIRS environment variable
+	if(NOT PX4_BOARD_DIRS AND DEFINED ENV{PX4_BOARD_DIRS})
+		set(PX4_BOARD_DIRS "$ENV{PX4_BOARD_DIRS}" CACHE STRING "additional out-of-tree board directories" FORCE)
+	endif()
 
-	foreach(filename ${board_configs})
-		# parse input CONFIG into components to match with existing in tree configs
-		#  the platform prefix (eg nuttx_) is historical, and removed if present
-		string(REPLACE ".px4board" "" filename_stripped ${filename})
-		string(REPLACE "/" ";" config ${filename_stripped})
-		list(LENGTH config config_len)
-
-		if(${config_len} EQUAL 3)
-			list(GET config 0 vendor)
-			list(GET config 1 model)
-			list(GET config 2 label)
-
-			set(board "${vendor}${model}")
-
-			# <VENDOR>_<MODEL>_<LABEL> (eg px4_fmu-v2_default)
-			# <VENDOR>_<MODEL>_default (eg px4_fmu-v2) # allow skipping label if "default"
-			if ((${CONFIG} MATCHES "${vendor}_${model}_${label}") OR # match full vendor, model, label
-			    ((${label} STREQUAL "default") AND (${CONFIG} STREQUAL "${vendor}_${model}")) # default label can be omitted
-			)
-				set(PX4_CONFIG_FILE "${PX4_SOURCE_DIR}/boards/${filename}" CACHE FILEPATH "path to PX4 CONFIG file" FORCE)
-				set(PX4_BOARD_DIR "${PX4_SOURCE_DIR}/boards/${vendor}/${model}" CACHE STRING "PX4 board directory" FORCE)
-				set(MODEL "${model}" CACHE STRING "PX4 board model" FORCE)
-				set(VENDOR "${vendor}" CACHE STRING "PX4 board vendor" FORCE)
-				set(LABEL "${label}" CACHE STRING "PX4 board vendor" FORCE)
-				break()
-			endif()
-
-			# <BOARD>_<LABEL> (eg px4_fmu-v2_default)
-			# <BOARD>_default (eg px4_fmu-v2) # allow skipping label if "default"
-			if ((${CONFIG} MATCHES "${board}_${label}") OR # match full board, label
-			    ((${label} STREQUAL "default") AND (${CONFIG} STREQUAL "${board}")) # default label can be omitted
-			)
-				set(PX4_CONFIG_FILE "${PX4_SOURCE_DIR}/boards/${filename}" CACHE FILEPATH "path to PX4 CONFIG file" FORCE)
-				set(PX4_BOARD_DIR "${PX4_SOURCE_DIR}/boards/${vendor}/${model}" CACHE STRING "PX4 board directory" FORCE)
-				set(MODEL "${model}" CACHE STRING "PX4 board model" FORCE)
-				set(VENDOR "${vendor}" CACHE STRING "PX4 board vendor" FORCE)
-				set(LABEL "${label}" CACHE STRING "PX4 board vendor" FORCE)
-				break()
-			endif()
+	if(PX4_BOARD_DIRS)
+		# accept ':' as a separator when a single path is passed through the environment
+		if(NOT PX4_BOARD_DIRS MATCHES ";")
+			string(REPLACE ":" ";" PX4_BOARD_DIRS "${PX4_BOARD_DIRS}")
 		endif()
+	endif()
+
+	set(px4_board_roots "${PX4_SOURCE_DIR}/boards")
+	foreach(px4_board_root ${PX4_BOARD_DIRS})
+		message(STATUS "PX4 out-of-tree board dir: ${px4_board_root}")
+		list(APPEND px4_board_roots "${px4_board_root}")
+	endforeach()
+
+	foreach(px4_board_root ${px4_board_roots})
+		if(PX4_CONFIG_FILE)
+			break()
+		endif()
+
+		file(GLOB_RECURSE board_configs
+			RELATIVE "${px4_board_root}"
+			"${px4_board_root}/*.px4board"
+			)
+
+		foreach(filename ${board_configs})
+			# parse input CONFIG into components to match with existing configs
+			#  the platform prefix (eg nuttx_) is historical, and removed if present
+			string(REPLACE ".px4board" "" filename_stripped ${filename})
+			string(REPLACE "/" ";" config ${filename_stripped})
+			list(LENGTH config config_len)
+
+			if(${config_len} EQUAL 3)
+				list(GET config 0 vendor)
+				list(GET config 1 model)
+				list(GET config 2 label)
+
+				set(board "${vendor}${model}")
+
+				# <VENDOR>_<MODEL>_<LABEL> (eg px4_fmu-v2_default)
+				# <VENDOR>_<MODEL>_default (eg px4_fmu-v2) # allow skipping label if "default"
+				if ((${CONFIG} STREQUAL "${vendor}_${model}_${label}") OR # match full vendor, model, label
+				    ((${label} STREQUAL "default") AND (${CONFIG} STREQUAL "${vendor}_${model}")) # default label can be omitted
+				)
+					set(PX4_CONFIG_FILE "${px4_board_root}/${filename}" CACHE FILEPATH "path to PX4 CONFIG file" FORCE)
+					set(PX4_BOARD_DIR "${px4_board_root}/${vendor}/${model}" CACHE STRING "PX4 board directory" FORCE)
+					set(MODEL "${model}" CACHE STRING "PX4 board model" FORCE)
+					set(VENDOR "${vendor}" CACHE STRING "PX4 board vendor" FORCE)
+					set(LABEL "${label}" CACHE STRING "PX4 board vendor" FORCE)
+					break()
+				endif()
+
+				# <BOARD>_<LABEL> (eg px4_fmu-v2_default)
+				# <BOARD>_default (eg px4_fmu-v2) # allow skipping label if "default"
+				if ((${CONFIG} STREQUAL "${board}_${label}") OR # match full board, label
+				    ((${label} STREQUAL "default") AND (${CONFIG} STREQUAL "${board}")) # default label can be omitted
+				)
+					set(PX4_CONFIG_FILE "${px4_board_root}/${filename}" CACHE FILEPATH "path to PX4 CONFIG file" FORCE)
+					set(PX4_BOARD_DIR "${px4_board_root}/${vendor}/${model}" CACHE STRING "PX4 board directory" FORCE)
+					set(MODEL "${model}" CACHE STRING "PX4 board model" FORCE)
+					set(VENDOR "${vendor}" CACHE STRING "PX4 board vendor" FORCE)
+					set(LABEL "${label}" CACHE STRING "PX4 board vendor" FORCE)
+					break()
+				endif()
+			endif()
+		endforeach()
 	endforeach()
 endif()
 

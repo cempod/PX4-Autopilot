@@ -43,6 +43,10 @@
 #include <lib/drivers/device/Device.hpp>
 #include <uORB/uORB.h>
 
+// Newer PX4 versions pass a NodeInfoPublisher to sensor bridges. Keep the type
+// name available so out-of-tree bridges written for that API compile here too.
+class NodeInfoPublisher;
+
 /**
  * A sensor bridge class must implement this interface.
  */
@@ -117,6 +121,15 @@ protected:
 		set_device_bus_type(DeviceBusType_UAVCAN);
 		set_device_bus(0);
 	}
+
+	/**
+	 * Compatibility overload for out-of-tree bridges written against the newer
+	 * API that passes a NodeInfoPublisher. It is not used on this version.
+	 */
+	UavcanSensorBridgeBase(const char *name, const orb_id_t orb_topic_sensor,
+			       NodeInfoPublisher * /*node_info_publisher*/,
+			       const unsigned max_channels = DEFAULT_MAX_CHANNELS) :
+		UavcanSensorBridgeBase(name, orb_topic_sensor, max_channels) {}
 
 	/**
 	 * Sends one measurement into appropriate ORB topic.

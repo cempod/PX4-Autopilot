@@ -406,8 +406,14 @@ if(EXISTS ${BOARD_DEFCONFIG})
 	px4_os_prebuild_targets(OUT prebuild_targets BOARD ${PX4_BOARD})
 
 	# add board config directory src to build modules
-	file(RELATIVE_PATH board_support_src_rel ${PX4_SOURCE_DIR}/src ${PX4_BOARD_DIR})
-	list(APPEND config_module_list ${board_support_src_rel}/src)
+	string(FIND "${PX4_BOARD_DIR}" "${PX4_SOURCE_DIR}/boards/" _board_dir_in_tree)
+	if(_board_dir_in_tree EQUAL 0)
+		file(RELATIVE_PATH board_support_src_rel ${PX4_SOURCE_DIR}/src ${PX4_BOARD_DIR})
+		list(APPEND config_module_list ${board_support_src_rel}/src)
+	else()
+		# out-of-tree board (PX4_BOARD_DIRS): absolute path, resolved by the top-level CMakeLists
+		list(APPEND config_module_list ${PX4_BOARD_DIR}/src)
+	endif()
 
 	set(config_module_list ${config_module_list})
 	set(config_kernel_list ${config_kernel_list})
