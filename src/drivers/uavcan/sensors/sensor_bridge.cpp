@@ -38,6 +38,10 @@
 #include "sensor_bridge.hpp"
 #include <cassert>
 
+#ifdef PX4_UAVCAN_EXTRA_BRIDGES
+#include "px4_uavcan_extra_bridges.hpp"
+#endif
+
 #if defined(CONFIG_UAVCAN_SENSOR_ACCEL)
 #include "accel.hpp"
 #include "gyro.hpp"
@@ -242,6 +246,10 @@ void IUavcanSensorBridge::make_all(uavcan::INode &node, List<IUavcanSensorBridge
 		list.add(new UavcanSafetyButtonBridge(node));
 	}
 
+#endif
+
+#ifdef PX4_UAVCAN_EXTRA_BRIDGES
+	px4_uavcan_add_extra_bridges(node, node_info_publisher, list);
 #endif
 }
 

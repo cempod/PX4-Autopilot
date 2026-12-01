@@ -110,6 +110,7 @@ set(DSDLC_INPUTS
 	"${DSDLC_DIR}/cuav"
 	"${DSDLC_DIR}/dronecan"
 	"${DSDLC_DIR}/uavcan"
+	${UAVCAN_EXTRA_DSDL_DIRS}
 )
 set(DSDLC_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/include/dsdlc_generated")
 
@@ -129,6 +130,14 @@ add_custom_command(OUTPUT px4_uavcan_dsdlc_run.stamp
 )
 add_custom_target(px4_uavcan_dsdlc DEPENDS px4_uavcan_dsdlc_run.stamp)
 
+# Optional out-of-tree sources compiled into this module:
+#  UAVCAN_EXTRA_SRCS      - additional source files
+#  UAVCAN_EXTRA_INCLUDES  - additional include directories for them
+#  UAVCAN_EXTRA_DSDL_DIRS - additional DSDL roots (see DSDLC_INPUTS above)
+if(UAVCAN_EXTRA_SRCS)
+	list(APPEND UAVCAN_EXTRA_COMPILE_FLAGS -DPX4_UAVCAN_EXTRA_BRIDGES=1)
+endif()
+
 px4_add_module(
 	MODULE drivers__uavcan
 	MAIN uavcan
@@ -136,12 +145,14 @@ px4_add_module(
 	COMPILE_FLAGS
 		#-O0
 		#-DDEBUG_BUILD
+		${UAVCAN_EXTRA_COMPILE_FLAGS}
 	INCLUDES
 		${DSDLC_OUTPUT}
 		${LIBDRONECAN_DIR}/libuavcan/include
 		${LIBDRONECAN_DIR}/libuavcan/include/dsdlc_generated
 		${LIBDRONECAN_DIR_DRIVERS}/posix/include
 		${LIBDRONECAN_DIR_DRIVERS}/${UAVCAN_DRIVER}/driver/include
+		${UAVCAN_EXTRA_INCLUDES}
 	SRCS
 		arming_status.cpp
 		arming_status.hpp
@@ -181,6 +192,7 @@ px4_add_module(
 		sensors/ice_status.cpp
 		sensors/hygrometer.cpp
 		sensors/safety_button.cpp
+		${UAVCAN_EXTRA_SRCS}
 	MODULE_CONFIG
 		module.yaml
 		uavcan_params.yaml
