@@ -136,6 +136,12 @@ ifdef EXTERNAL_MODULES_LOCATION
 	override CMAKE_ARGS += -DEXTERNAL_MODULES_LOCATION:STRING=$(EXTERNAL_MODULES_LOCATION)
 endif
 
+# additional out-of-tree board roots (':' separated), each laid out like boards/:
+#  <root>/<vendor>/<model>/<label>.px4board
+ifdef PX4_BOARD_DIRS
+	override CMAKE_ARGS += "-DPX4_BOARD_DIRS=$(subst :,;,$(PX4_BOARD_DIRS))"
+endif
+
 ifdef PX4_CMAKE_BUILD_TYPE
 	override CMAKE_ARGS += -DCMAKE_BUILD_TYPE=${PX4_CMAKE_BUILD_TYPE}
 else
@@ -235,6 +241,14 @@ endef
 
 # Get a list of all config targets boards/*/*.px4board
 ALL_CONFIG_TARGETS := $(shell find boards -maxdepth 3 -mindepth 3 -name '*.px4board' -print | sed -e 's|boards\/||' | sed -e 's|\.px4board||' | sed -e 's|\/|_|g' | sort)
+
+# Add config targets from out-of-tree board roots (PX4_BOARD_DIRS)
+ifdef PX4_BOARD_DIRS
+OOT_BOARD_DIRS := $(subst :, ,$(subst ;, ,$(PX4_BOARD_DIRS)))
+OOT_CONFIG_TARGETS := $(foreach d,$(OOT_BOARD_DIRS),$(subst /,_,$(patsubst $(d)/%,%,$(wildcard $(d)/*/*/*.px4board))))
+OOT_CONFIG_TARGETS := $(subst .px4board,,$(OOT_CONFIG_TARGETS))
+ALL_CONFIG_TARGETS := $(sort $(ALL_CONFIG_TARGETS) $(OOT_CONFIG_TARGETS))
+endif
 
 # ADD CONFIGS HERE
 # --------------------------------------------------------------------
