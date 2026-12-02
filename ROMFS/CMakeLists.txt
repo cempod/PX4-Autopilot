@@ -96,6 +96,24 @@ if(EXISTS "${board_airframes_file}")
 	list(FILTER airframes_whitelist EXCLUDE REGEX "^[ \t]*$")
 endif()
 
+# optional out-of-tree airframes (absolute directories) baked into ROMFS.
+# Files are copied into the generated init.d/airframes before the airframe
+# processor runs, so they end up in rc.autostart and the firmware image.
+set(px4_extra_airframes_files "")
+set(px4_extra_airframes_commands "")
+if(PX4_EXTRA_AIRFRAMES_DIRS)
+	list(APPEND px4_extra_airframes_commands
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${romfs_gen_root_dir}/init.d/airframes")
+	foreach(px4_extra_airframes_dir ${PX4_EXTRA_AIRFRAMES_DIRS})
+		file(GLOB px4_extra_airframes_dir_files LIST_DIRECTORIES false "${px4_extra_airframes_dir}/*")
+		foreach(px4_extra_airframes_file ${px4_extra_airframes_dir_files})
+			list(APPEND px4_extra_airframes_files ${px4_extra_airframes_file})
+			list(APPEND px4_extra_airframes_commands
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${px4_extra_airframes_file}" "${romfs_gen_root_dir}/init.d/airframes/")
+		endforeach()
+	endforeach()
+endif()
+
 # create list of relative romfs file names
 set(romfs_copy_files_relative)
 foreach(romfs_file IN LISTS romfs_copy_files)
@@ -146,6 +164,7 @@ add_custom_command(
 		${romfs_copy_stamp}
 	COMMAND ${CMAKE_COMMAND} -E remove_directory ${romfs_gen_root_dir}/*
 	COMMAND ${CMAKE_COMMAND} -E tar xf ${romfs_tar_file}
+	${px4_extra_airframes_commands}
 	COMMAND ${PYTHON_EXECUTABLE} ${PX4_SOURCE_DIR}/Tools/px_process_airframes.py
 		--airframes-path ${romfs_gen_root_dir}/init.d
 		--start-script ${romfs_gen_root_dir}/init.d/rc.autostart
@@ -160,7 +179,7 @@ add_custom_command(
 		--board-root-path ${CONFIG_BOARD_ROOT_PATH}
 	COMMAND ${CMAKE_COMMAND} -E touch ${romfs_copy_stamp}
 	WORKING_DIRECTORY ${romfs_gen_root_dir}
-	DEPENDS ${romfs_tar_file}
+	DEPENDS ${romfs_tar_file} ${px4_extra_airframes_files}
 	COMMENT "ROMFS: copying, generating airframes"
 	)
 

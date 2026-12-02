@@ -52,9 +52,10 @@ def main():
     # Parse command line arguments
     parser = argparse.ArgumentParser(description="Process airframe documentation.")
     parser.add_argument("-a", "--airframes-path",
-                        default="../ROMFS/px4fmu_common",
+                        action="append",
+                        default=None,
                         metavar="PATH",
-                        help="path to source files to scan for parameters")
+                        help="path to source files to scan for airframes (repeatable)")
     parser.add_argument("-x", "--xml",
                         nargs='?',
                         const="airframes.xml",
@@ -97,9 +98,13 @@ def main():
     parser = srcparser.SourceParser()
 
     # Scan directories, and parse the files
-    if args.verbose: print("Scanning source path " + args.airframes_path)
-    if not scanner.ScanDir(args.airframes_path, parser):
-        sys.exit(1)
+    airframes_paths = args.airframes_path or ["../ROMFS/px4fmu_common"]
+
+    for airframes_path in airframes_paths:
+        if args.verbose: print("Scanning source path " + airframes_path)
+
+        if not scanner.ScanDir(airframes_path, parser):
+            sys.exit(1)
     # We can't validate yet
     # if not parser.Validate():
     #     sys.exit(1)

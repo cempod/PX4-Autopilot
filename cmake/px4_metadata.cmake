@@ -66,12 +66,25 @@ function(px4_generate_airframes_xml)
 		REQUIRED BOARD
 		ARGN ${ARGN})
 
+	# optional out-of-tree airframe directories (absolute paths)
+	set(px4_extra_airframes_args "")
+	set(px4_extra_airframes_files "")
+
+	foreach(px4_extra_airframes_dir ${PX4_EXTRA_AIRFRAMES_DIRS})
+		file(GLOB px4_extra_airframes_dir_files LIST_DIRECTORIES false "${px4_extra_airframes_dir}/*")
+		list(APPEND px4_extra_airframes_files ${px4_extra_airframes_dir_files})
+		list(APPEND px4_extra_airframes_args --airframes-path "${px4_extra_airframes_dir}")
+	endforeach()
+
 	add_custom_command(OUTPUT ${PX4_BINARY_DIR}/airframes.xml
 		COMMAND ${PYTHON_EXECUTABLE} ${PX4_SOURCE_DIR}/Tools/px_process_airframes.py
 			--airframes-path ${PX4_SOURCE_DIR}/ROMFS/${config_romfs_root}/init.d
+			${px4_extra_airframes_args}
 			--board CONFIG_ARCH_BOARD_${PX4_BOARD}
 			--xml ${PX4_BINARY_DIR}/airframes.xml
-		DEPENDS ${PX4_SOURCE_DIR}/Tools/px_process_airframes.py
+		DEPENDS
+			${PX4_SOURCE_DIR}/Tools/px_process_airframes.py
+			${px4_extra_airframes_files}
 		COMMENT "Creating airframes.xml"
 		)
 	add_custom_target(airframes_xml DEPENDS ${PX4_BINARY_DIR}/airframes.xml)
