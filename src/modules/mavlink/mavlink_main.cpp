@@ -1339,7 +1339,11 @@ Mavlink::send_autopilot_capabilities()
 			}
 		}
 
+#ifdef PX4_MAVLINK_EXTRA_FLIGHT_SW_VERSION
+		msg.flight_sw_version = PX4_MAVLINK_EXTRA_FLIGHT_SW_VERSION;
+#else
 		msg.flight_sw_version = px4_firmware_version();
+#endif
 		msg.middleware_sw_version = px4_firmware_version();
 		msg.os_sw_version = px4_os_version();
 		msg.board_version = px4_board_version();

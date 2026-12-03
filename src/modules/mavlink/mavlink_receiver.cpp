@@ -62,6 +62,10 @@
 #include "mavlink_main.h"
 #include "mavlink_receiver.h"
 
+#ifdef PX4_MAVLINK_EXTRA_STREAMS
+#include "px4_mavlink_extra_receiver.hpp"
+#endif
+
 #ifdef CONFIG_DRIVERS_SERIALPASSTHROUGH
 #include <drivers/serialpassthrough/serialpassthrough.hpp>
 #endif
@@ -847,6 +851,10 @@ void MavlinkReceiver::handle_message_command_both(mavlink_message_t *msg, const 
 
 		send_ack = true;
 
+#ifdef PX4_MAVLINK_EXTRA_STREAMS
+	} else if (px4_mavlink_extra_handle_command(_mavlink, vehicle_command, result)) {
+		// handled by the out-of-tree integrator
+#endif
 	} else {
 		send_ack = false;
 
